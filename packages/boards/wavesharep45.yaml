@@ -1,0 +1,174 @@
+# ESP Screens - Waveshare ESP32-P4-WIFI6-Touch-LCD-5, experimental: a 5-inch 720 x 1280 MIPI-DSI panel (HX8394) with
+# GT911 capacitive touch, on an ESP32-P4 with an ESP32-C6 for Wi-Fi, 32 MB of flash and 32 MB of PSRAM.
+# Hardware reference: https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-5
+#
+# Not the ESP32-P4-WIFI6-Touch-LCD-7 (packages/boards/wavesharep47.yaml, the same 720 x 1280 pixels on 7 inches with an
+# ILI9881C), not the 7B (1024 x 600) and not the 10.1-inch board of the series. The panel here is an HX8394 whose init
+# sequence and timings are not one of ESPHome's named mipi_dsi models, so the display block below states them itself
+# (model: CUSTOM), from Waveshare's own BSP and the board's Arduino example (examples/arduino/libraries/displays/
+# displays_config.h in Waveshare's repository). The panel is 720 x 1280 itself (portrait); LVGL turns the picture and
+# the touch together.
+#
+# Built for rev3 silicon ("chip revision: v3.x" in the boot log), which is what Waveshare ships now and what the board
+# this file came from reports (v3.2). ESP Screen Manager reads the chip of a board it installs and builds for the
+# revision it finds (CHIP_REVISION, docs/CHIP_REVISIONS.md). Nobody has run this file on the glass yet: the display
+# sequence is Waveshare's audited one and the panel's timings are the repository's, but picture, touch, rotation,
+# backlight and audio still need a first boot on the board itself (docs/WAVESHAREP45.md).
+#
+# The touch panel's reset and interrupt are not wired to a GPIO the vendor BSP names: its touch configuration passes
+# neither and probes both GT911 addresses, so this file polls it, as the 10.1-inch board of the series does. The speaker
+# (ES8311 and its amplifier on GPIO53) and the two microphones (ES7210) are wired as on the Waveshare P4 86 panel
+# (Waveshare's schematic and examples), so they take its audio: hardware/wavesharep4-audio.yaml, with echo cancellation
+# by default. The microSD slot and the MIPI-CSI camera port are not configured.
+#
+# A board file is the board's hardware, the facts the shared tree takes from it (its glass and its grid), and the
+# features it has; docs/PROFILES.md says how the files of a screen fit together, docs/ADDING_A_BOARD.md how a board is
+# added. Two entry files include this one: checkout/wavesharep45.yaml (a build on this computer) and
+# packages/wavesharep45.yaml (the package a screen builds from over GitHub).
+packages:
+  # The ESP32-P4, its memory, the ESP32-C6 for Wi-Fi and the touch bus, pin for pin the other Waveshare P4 panels'.
+  hardware: !include ../hardware/esp32p4-c6.yaml
+  look: !include ../looks/standard.yaml
+  touch: !include ../features/capacitive-touch.yaml
+  backlight: !include ../features/backlight.yaml
+  camera: !include ../features/camera.yaml
+  self_test: !include ../features/self-test.yaml
+  snapshot: !include ../features/snapshot.yaml
+  # The speaker and the microphones as on the Waveshare P4 86 panel, declared once for the boards wired the same way
+  # (hardware/wavesharep4-audio.yaml): the codecs, the transport, the microphone settings and the amplifier.
+  audio: !include ../hardware/wavesharep4-audio.yaml
+  # The BOOT key, GPIO35, as the standby key: a press puts the screen in standby or wakes it.
+  standby_key: !include ../features/standby-key.yaml
+
+substitutions:
+  # The key of this board file; the firmware reports it so ESP Screens knows what board a screen is.
+  BOARD_ID: "wavesharep45"
+  # The chip revision this board ships with, the default when the chip has not been read (hardware/esp32p4-core.yaml,
+  # docs/CHIP_REVISIONS.md). The engineering_sample switch and the DSI driver follow from it.
+  CHIP_REVISION: "301"
+  DEVICE_NAME: "wavesharep45-new"
+  DEVICE_FRIENDLY_NAME: "My Waveshare P4 5"
+  STANDBY_KEY_PIN: GPIO35                        # the standby key (features/standby-key.yaml)
+
+  # The glass: the panel's own pixels and its density, 1469 diagonal pixels over 5.0 inches.
+  PANEL_W: "720"
+  PANEL_H: "1280"
+  DISPLAY_DPI: "293.721"
+  # The LVGL angle that lays this panel out lying down (1280 x 720). Standing up is a quarter further.
+  ROTATION_LANDSCAPE: "270"
+  # The tile grid: columns and rows of cells lying down, and standing up.
+  GRID_COLS: "3"
+  GRID_ROWS: "2"
+  GRID_COLS_PORTRAIT: "1"
+  GRID_ROWS_PORTRAIT: "5"
+  # More tiles and pages than the 64 and eight of a board without PSRAM (firmware 0.34.0+): an ESP32-P4 has the PSRAM and
+  # the memory inside the chip for them, and the memory budget (tile_memory.h) says how many of them a layout really takes.
+  SCREEN_MAX_TILES: "256"
+  SCREEN_MAX_PAGES: "16"
+  SCREEN_MAX_BAR_ITEMS: "12"                    # a wider top bar where the glass has the width for it
+  LVGL_BUFFER_SIZE: "50%"                        # LVGL's draw buffer as a share of the screen, in PSRAM
+
+  # Hardware a screen's own YAML may change (docs/EASY_SETUP.md, "Hardware-specific YAML overrides")
+  BACKLIGHT_FREQUENCY: "5000Hz"                 # the backlight's PWM, as in Waveshare's examples
+
+# ============================================================
+# No need to edit below this line.
+# ============================================================
+
+esphome:
+  # This board asks for more ESPHome than the packages' own min_version (packages/core.yaml), as every ESP32-P4 board
+  # does. A board file's min_version wins over the core's.
+  # 2026.9.1 and not 2026.9.0, as on every ESP32-P4 board: ESPHome's mipi_dsi before it stops a chip of revision 3
+  # while the display starts, and a board of any P4 model may carry that silicon (docs/CHIP_REVISIONS.md).
+  min_version: 2026.9.1
+
+esp32:
+  flash_size: 32MB
+  framework:
+    advanced:
+      # ESPHome asks for this ESP-IDF option for update slots on more than 16 MB of flash.
+      enable_idf_experimental_features: true
+
+# ESPHome's own gt911 platform. Waveshare's BSP passes neither a reset nor an interrupt GPIO for this board's touch
+# panel (the schematic exposes the nets but the BSP names no pins), so it is read by polling. The GT911 reports the
+# panel's own pixels, with no resistive calibration.
+touchscreen:
+  - platform: gt911
+    id: ts_touch
+    i2c_id: touch_bus
+    display: my_display
+    update_interval: 20ms
+
+# The backlight, a PWM pin that is not inverted on this board (features/backlight.yaml makes it the light), at 5 kHz as
+# Waveshare's BSP drives it. This panel stays dark below 15 % of the range, so that is its lowest lit level: 0 stays off
+# (zero_means_zero) and 1 % is already the faintest light, so the brightness scale starts there.
+output:
+  - platform: ledc
+    id: gpio_backlight_pwm
+    pin: GPIO26
+    frequency: ${BACKLIGHT_FREQUENCY}
+    max_power: 0.95
+    min_power: 0.15
+    zero_means_zero: true
+
+# ESPHome has no named model for this panel, so `model: CUSTOM` and the sequence below: Waveshare's audited HX8394
+# sequence (esp_lcd_hx8394, vendor_specific_init_code_default), all of it. ESPHome's driver only resets the panel
+# (GPIO27), sets the DSI video-mode pixel format (RGB565, from the defaults) and then sends this table verbatim, so the
+# table itself states the sleep-out, the orientation and pixel format, the panel's 2 lane DSI setting, the power and
+# gamma tables and the display-on, with the delays Waveshare's BSP waits. The timings are the audited 720 x 1280 panel
+# configuration: 55 Hz, a 58 MHz DPI clock, two lanes at 700 Mbit/s. This panel's reset is ACTIVE-HIGH (Waveshare's
+# BSP flags.reset_active_high = 1), the opposite of ESPHome's own pulse_reset, so the reset pin is inverted: LOW is the
+# panel's released state, a HIGH pulse resets it. `transform: disabled` keeps the quarter turn in LVGL, as on the
+# 7-inch board of the series, rather than in the panel's MADCTL register.
+display:
+  - platform: mipi_dsi
+    id: my_display
+    model: CUSTOM
+    dimensions: {width: 720, height: 1280}
+    lanes: 2
+    lane_bit_rate: 700Mbps
+    pclk_frequency: 58MHz
+    hsync_pulse_width: 20
+    hsync_back_porch: 20
+    hsync_front_porch: 40
+    vsync_pulse_width: 4
+    vsync_back_porch: 10
+    vsync_front_porch: 24
+    color_order: RGB
+    transform: disabled
+    reset_pin:
+      number: GPIO27
+      inverted: true
+    update_interval: never
+    auto_clear_enabled: false
+    init_sequence:
+      # The audited sequence sleeps the panel out first and waits, then sets the orientation, pixel format and
+      # 2 lane DSI mode before the vendor power and gamma tables below.
+      - [0x11]
+      - delay 120ms
+      - [0x36, 0x00]
+      - [0x3A, 0x55]
+      - [0xBA, 0x61]
+      - [0xB9, 0xFF, 0x83, 0x94]
+      - [0xB1, 0x48, 0x0A, 0x6A, 0x09, 0x33, 0x54, 0x71, 0x71, 0x2E, 0x45]
+      - [0xBA, 0x61, 0x03, 0x68, 0x6B, 0xB2, 0xC0]
+      - [0xB2, 0x00, 0x80, 0x64, 0x0C, 0x06, 0x2F]
+      - [0xB4, 0x1C, 0x78, 0x1C, 0x78, 0x1C, 0x78, 0x01, 0x0C, 0x86, 0x75, 0x00, 0x3F, 0x1C, 0x78, 0x1C, 0x78, 0x1C, 0x78, 0x01, 0x0C, 0x86]
+      - [0xD3, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x08, 0x32, 0x10, 0x05, 0x00, 0x05, 0x32, 0x13, 0xC1, 0x00, 0x01, 0x32, 0x10, 0x08, 0x00, 0x00, 0x37, 0x03, 0x07, 0x07, 0x37, 0x05, 0x05, 0x37, 0x0C, 0x40]
+      - [0xD5, 0x18, 0x18, 0x18, 0x18, 0x22, 0x23, 0x20, 0x21, 0x04, 0x05, 0x06, 0x07, 0x00, 0x01, 0x02, 0x03, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x19, 0x19, 0x19, 0x19]
+      - [0xD6, 0x18, 0x18, 0x19, 0x19, 0x21, 0x20, 0x23, 0x22, 0x03, 0x02, 0x01, 0x00, 0x07, 0x06, 0x05, 0x04, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x19, 0x19, 0x18, 0x18]
+      - [0xE0, 0x07, 0x08, 0x09, 0x0D, 0x10, 0x14, 0x16, 0x13, 0x24, 0x36, 0x48, 0x4A, 0x58, 0x6F, 0x76, 0x80, 0x97, 0xA5, 0xA8, 0xB5, 0xC6, 0x62, 0x63, 0x68, 0x6F, 0x72, 0x78, 0x7F, 0x7F, 0x00, 0x02, 0x08, 0x0D, 0x0C, 0x0E, 0x0F, 0x10, 0x24, 0x36, 0x48, 0x4A, 0x58, 0x6F, 0x78, 0x82, 0x99, 0xA4, 0xA0, 0xB1, 0xC0, 0x5E, 0x5E, 0x64, 0x6B, 0x6C, 0x73, 0x7F, 0x7F]
+      - [0xCC, 0x0B]
+      - [0xC0, 0x1F, 0x73]
+      - [0xB6, 0x6B, 0x6B]
+      - [0xD4, 0x02]
+      - [0xBD, 0x01]
+      - [0xB1, 0x00]
+      - [0xBD, 0x00]
+      - [0xBF, 0x40, 0x81, 0x50, 0x00, 0x1A, 0xFC, 0x01]
+      - [0x3A, 0x50]
+      - [0x11]
+      - delay 200ms
+      - [0xB2, 0x00, 0x80, 0x64, 0x0C, 0x06, 0x2F, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x18]
+      - [0x29]
+      - delay 80ms
