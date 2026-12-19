@@ -329,3 +329,14 @@ waveshare43c:
   status: experimental
   # The 4.3's glass with Waveshare's CH32V003 expander in place of the CH422G (website discussion 10): a 4.3C built
   # from the 4.3's board file starts with its touch chip in reset.
+
+wavesharep45:
+  file: wavesharep45.yaml
+  name: Waveshare
+  model: ESP32-P4-WIFI6-Touch-LCD-5
+  status: experimental
+  # The 5-inch 1280 x 720 board of the ESP32-P4-WIFI6-Touch-LCD series, with an HX8394 panel and rev3 silicon: the
+  # 7-inch board's pixels on denser glass. Not the ESP32-S3-Touch-LCD-5. Its speaker and microphones are the Waveshare
+  # P4 86 panel's audio (docs/WAVESHAREP45.md), tried on one unit.
+  # Its extras under Screen settings, in this order (docs/SETTINGS.md, "A board's own settings").
+  settings: [media_player, microphone, call_ringtone, do_not_disturb, call_voice_switching, microphone_gain, automatic_gain, echo_cancellation]
