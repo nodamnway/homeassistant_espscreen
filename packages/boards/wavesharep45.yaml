@@ -83,10 +83,20 @@ esphome:
 
 esp32:
   flash_size: 32MB
+  # This board ships with rev3 silicon (CHIP_REVISION below), which runs 400 MHz, so it asks for the full clock here:
+  # the shared core (hardware/esp32p4-core.yaml) keeps every P4 at 360 MHz for the pre-v3 boards' sake. ESPHome warns
+  # that 400 MHz is experimental; it is ESP-IDF's own default for non-engineering silicon.
+  cpu_frequency: 400MHz
   framework:
     advanced:
       # ESPHome asks for this ESP-IDF option for update slots on more than 16 MB of flash.
       enable_idf_experimental_features: true
+    # A larger L2 cache and longer cache lines cut the PSRAM refills while LVGL renders (its fonts, icons and draw
+    # buffer live in PSRAM), as Waveshare's own LVGL demo sets on this chip; the shared core leaves ESP-IDF's
+    # 128 KB / 64 B.
+    sdkconfig_options:
+      CONFIG_CACHE_L2_CACHE_256KB: "y"
+      CONFIG_CACHE_L2_CACHE_LINE_128B: "y"
 
 # ESPHome's own gt911 platform. Waveshare's BSP passes neither a reset nor an interrupt GPIO for this board's touch
 # panel (the schematic exposes the nets but the BSP names no pins), so it is read by polling. The GT911 reports the
